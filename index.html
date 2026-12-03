@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="PriceSnap">
+  <meta name="theme-color" content="#0f766e">
+  <title>PriceSnap</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="title">Capture</h1>
+    <span class="clock" id="clock"></span>
+  </header>
+
+  <main>
+    <!-- CAPTURE -->
+    <section id="view-capture" class="view active">
+      <div class="card today-card">
+        <div>
+          <div class="muted" id="today-label">Today</div>
+          <div class="big" id="today-total">0 ₫</div>
+        </div>
+        <div class="count-pill" id="today-count">0 items</div>
+      </div>
+
+      <button id="btn-camera" class="big-btn" type="button">
+        <span class="cam-ico" aria-hidden="true">📷</span> Take photo
+      </button>
+      <input type="file" id="file-input" accept="image/*" capture="environment" hidden>
+
+      <h2>Today's captures</h2>
+      <ul id="today-list" class="entry-list"></ul>
+      <p class="empty muted" id="today-empty">Nothing captured today yet.</p>
+    </section>
+
+    <!-- NOTES -->
+    <section id="view-notes" class="view">
+      <div class="month-nav">
+        <button type="button" class="icon-btn" id="prev-month" aria-label="Previous month">‹</button>
+        <strong id="month-label"></strong>
+        <button type="button" class="icon-btn" id="next-month" aria-label="Next month">›</button>
+      </div>
+
+      <div class="stats" id="month-stats"></div>
+      <div class="card chart-card">
+        <div class="muted small">Daily total</div>
+        <div class="chart" id="month-chart"></div>
+      </div>
+
+      <div id="days"></div>
+      <p class="empty muted" id="month-empty">No captures this month.</p>
+
+      <div class="card tools">
+        <h3>Data (stays on this iPhone)</h3>
+        <div class="tool-row">
+          <button type="button" class="btn" id="btn-export-csv">Export CSV</button>
+          <button type="button" class="btn" id="btn-backup">Backup (with photos)</button>
+          <button type="button" class="btn" id="btn-restore">Restore backup</button>
+        </div>
+        <input type="file" id="restore-input" accept="application/json,.json" hidden>
+        <p class="muted small" id="storage-info"></p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button type="button" class="tab active" data-view="capture"><span aria-hidden="true">📷</span>Capture</button>
+    <button type="button" class="tab" data-view="notes"><span aria-hidden="true">🗒️</span>Notes</button>
+  </nav>
+
+  <!-- Price dialog after capture -->
+  <dialog id="price-dialog">
+    <form method="dialog" id="price-form">
+      <img id="price-preview" alt="Captured photo" class="preview">
+      <div class="muted small" id="price-stamp"></div>
+      <label for="price-input">Price (VND)</label>
+      <div class="price-row">
+        <input id="price-input" inputmode="numeric" autocomplete="off" placeholder="e.g. 45.000" required>
+        <button type="button" class="btn" id="btn-000">.000</button>
+      </div>
+      <label for="note-input">What is it? (optional)</label>
+      <input id="note-input" autocomplete="off" placeholder="e.g. Coffee">
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="price-cancel">Discard</button>
+        <button type="submit" class="btn primary" id="price-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Viewer / edit dialog -->
+  <dialog id="viewer-dialog">
+    <form method="dialog" id="viewer-form">
+      <img id="viewer-img" alt="Saved photo" class="preview full">
+      <div class="muted small" id="viewer-stamp"></div>
+      <div class="muted small place" id="viewer-place" hidden>
+        📍 <span id="viewer-place-label"></span> · <a id="viewer-map" target="_blank" rel="noopener">Open in Maps</a>
+      </div>
+      <label for="viewer-price">Price (VND)</label>
+      <input id="viewer-price" inputmode="numeric" autocomplete="off" required>
+      <label for="viewer-note">Note</label>
+      <input id="viewer-note" autocomplete="off">
+      <div class="dialog-actions wrap">
+        <button type="button" class="btn danger" id="viewer-delete">Delete</button>
+        <button type="button" class="btn" id="viewer-share">Save to Photos…</button>
+        <button type="button" class="btn" id="viewer-close">Close</button>
+        <button type="submit" class="btn primary">Update</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
