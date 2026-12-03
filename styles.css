@@ -190,6 +190,7 @@ dialog input {
   width: 100%; max-height: 32dvh; object-fit: contain;
   border-radius: 12px; background: #000; display: block; margin-bottom: 8px;
 }
+canvas.preview { height: auto; }
 .preview.full { max-height: 50dvh; }
 .place { margin-top: 4px; }
 .place a { color: var(--accent); }

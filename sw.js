@@ -1,5 +1,5 @@
 // Offline cache for the app shell only. Photos and prices live in IndexedDB, never here.
-const CACHE = 'pricesnap-v4';
+const CACHE = 'pricesnap-v5';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

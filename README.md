@@ -4,8 +4,10 @@ An iPhone app (installable web app / PWA) for logging what things cost:
 
 1. **Capture** – tap *Take photo*, the iPhone camera opens. The saved photo is always **horizontal**
    (4:3; an upright shot is cropped to its middle band) and gets the capture time in **white, in the
-   centre**: the date and time in **Vietnam time**, e.g. `03/12/2026  11:34:47`, and under it the
+   centre**: the weekday, date and time in **Vietnam time**, e.g. `Thứ Năm 03/12/2026  11:34:47`, and under it the
    **location** from the phone's GPS, e.g. `Đường Phan Bội Châu, Phường Bến Thành, Thành phố Hồ Chí Minh`.
+   The location is editable (when saving, or later by tapping the photo) and the photo updates as you type.
+   A clean copy of each photo is kept for this, so each photo uses roughly twice the space.
    Text is semi-bold **Josefin Sans** (free, SIL Open Font License, bundled in `fonts/`) with wide letter spacing.
    - The place name comes from OpenStreetMap: only the GPS coordinates are sent for the lookup, never the
      photo or price. Offline, the photo shows coordinates instead (`10.77245°N  106.69806°E`).

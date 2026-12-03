@@ -15,6 +15,10 @@ const dtf = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit', minute: '2-digit', second: '2-digit',
   weekday: 'short',
 });
+const VI_WEEKDAY = {
+  Mon: 'Thứ Hai', Tue: 'Thứ Ba', Wed: 'Thứ Tư', Thu: 'Thứ Năm',
+  Fri: 'Thứ Sáu', Sat: 'Thứ Bảy', Sun: 'Chủ Nhật',
+};
 function vn(date) {
   const p = Object.fromEntries(dtf.formatToParts(date).map(x => [x.type, x.value]));
   return {
@@ -23,7 +27,7 @@ function vn(date) {
     date: `${p.day}/${p.month}/${p.year}`,
     time: `${p.hour}:${p.minute}:${p.second}`,
     hm: `${p.hour}:${p.minute}`,
-    weekday: p.weekday,
+    thu: VI_WEEKDAY[p.weekday],                     // e.g. "Thứ Năm"
   };
 }
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
@@ -116,14 +120,20 @@ function loadImage(file) {
   });
 }
 
-/* Make the photo horizontal, burn the Vietnam timestamp into the centre, make a thumbnail.
-   Upright (portrait) shots are cropped to the middle 4:3 landscape band;
-   photos that are already landscape are kept whole. */
+/* Photo pipeline:
+   1. cropToCanvas – make the photo horizontal (upright shots are cropped to the middle 4:3 band;
+      landscape shots are kept whole) and resize. This clean "base" is kept so the text can be redrawn.
+   2. drawStamp    – copy the base and draw the white text (date/time + location) in the centre.
+                     Synchronous, so it can rerun on every keystroke.
+   3. encodeStamped – JPEG + thumbnail for storage. */
 const LANDSCAPE = 4 / 3;
 const STAMP_FONT = '"Josefin Sans"';
 const STAMP_WEIGHT = 600;
 const STAMP_SPACING = 0.3;   // extra space between letters, as a fraction of the font size
-async function stampImage(img, when, place) {
+// Load every subset (latin, latin-ext, Vietnamese) up front so live redraws never fall back.
+const fontsReady = document.fonts.load(`${STAMP_WEIGHT} 40px ${STAMP_FONT}`, 'Aa0ĐđăạữỹŨ').catch(() => {});
+
+function cropToCanvas(img) {
   const W = img.naturalWidth, H = img.naturalHeight;
   let sx = 0, sy = 0, sw = W, sh = H;
   if (W / H < LANDSCAPE) {          // taller than 4:3 → crop top and bottom
@@ -131,18 +141,23 @@ async function stampImage(img, when, place) {
     sy = Math.round((H - sh) / 2);
   }
   const scale = Math.min(1, MAX_SIDE / sw);
-  const w = Math.round(sw * scale);
-  const h = Math.round(sh * scale);
   const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const g = c.getContext('2d');
-  g.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+  c.width = Math.round(sw * scale);
+  c.height = Math.round(sh * scale);
+  c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
 
-  // White text in the centre: date + time, and the location underneath when known.
+function drawStamp(target, base, when, place) {
+  const w = base.width, h = base.height;
+  if (target.width !== w || target.height !== h) { target.width = w; target.height = h; }
+  const g = target.getContext('2d');
+  g.drawImage(base, 0, 0);
+
+  // White text in the centre: weekday + date + time, and the location underneath when given.
   const t = vn(when);
-  const lines = [{ text: `${t.date}  ${t.time}`, size: 0.06 }];
-  if (place) lines.push({ text: place, size: 0.036 });
-  await document.fonts.load(`${STAMP_WEIGHT} 40px ${STAMP_FONT}`, lines.map(l => l.text).join(''));
+  const lines = [{ text: `${t.thu} ${t.date}  ${t.time}`, size: 0.058 }];
+  if (place && place.trim()) lines.push({ text: place.trim(), size: 0.036 });
 
   const setFont = fs => { g.font = `${STAMP_WEIGHT} ${fs}px ${STAMP_FONT}, sans-serif`; };
   const spacedWidth = (text, fs) =>
@@ -171,16 +186,26 @@ async function stampImage(img, when, place) {
     }
     top += l.fs + gap;
   }
+}
 
+async function encodeStamped(c) {
   const image = await toBlob(c, 'image/jpeg', 0.85);
-
-  const ts = THUMB_SIDE / Math.max(w, h);
+  const ts = THUMB_SIDE / Math.max(c.width, c.height);
   const tc = document.createElement('canvas');
-  tc.width = Math.round(w * ts); tc.height = Math.round(h * ts);
+  tc.width = Math.round(c.width * ts); tc.height = Math.round(c.height * ts);
   tc.getContext('2d').drawImage(c, 0, 0, tc.width, tc.height);
   const thumb = await toBlob(tc, 'image/jpeg', 0.7);
-
   return { image, thumb };
+}
+
+// Redraw a stamp at most once per animation frame while the user types.
+function liveRedraw(fn) {
+  let queued = false;
+  return () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; fn(); });
+  };
 }
 
 function entryRow(e, onClick) {
@@ -224,7 +249,7 @@ async function renderToday() {
   const t = vn(new Date());
   const items = (await Entries.byDay(t.day)).sort((a, b) => b.ts - a.ts);
   const total = items.reduce((s, e) => s + e.price, 0);
-  $('today-label').textContent = `Today · ${t.weekday} ${t.date}`;
+  $('today-label').textContent = `Today · ${t.thu} ${t.date}`;
   $('today-total').textContent = money(total);
   $('today-count').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
   const list = $('today-list');
@@ -297,7 +322,14 @@ $('btn-camera').addEventListener('click', () => {
   $('file-input').click();
 });
 
-let pending = null;   // { image, thumb, when, location, previewUrl }
+// Location object to save: GPS coordinates (if any) + the label as typed. null when neither.
+function locationFrom(gps, typed) {
+  const label = typed.trim();
+  if (!gps?.lat && !label) return null;
+  return gps?.lat != null ? { lat: gps.lat, lon: gps.lon, acc: gps.acc, label } : { label };
+}
+
+let pending = null;   // { base (canvas), when, location }
 $('file-input').addEventListener('change', async ev => {
   const file = ev.target.files[0];
   ev.target.value = '';
@@ -305,29 +337,32 @@ $('file-input').addEventListener('change', async ev => {
   const when = new Date();   // moment the photo was taken
   try {
     toast('Adding time and location…');
-    const [img, location] = await Promise.all([loadImage(file), withTimeout(locating || locate(), 20000)]);
+    const [img, location] = await Promise.all([loadImage(file), withTimeout(locating || locate(), 20000), fontsReady]);
     locating = null;
-    const { image, thumb } = await stampImage(img, when, location?.label);
-    pending = { image, thumb, when, location, previewUrl: URL.createObjectURL(image) };
-    if (!location) toast('Location unavailable – saved without it');
+    pending = { base: cropToCanvas(img), when, location };
+    if (!location) toast('Location unavailable – type it in if you like');
     openPriceDialog();
   } catch (err) {
     toast(`Could not process photo: ${err.message}`);
   }
 });
 
+const redrawPending = liveRedraw(() => {
+  if (pending) drawStamp($('price-preview'), pending.base, pending.when, $('place-input').value);
+});
+$('place-input').addEventListener('input', redrawPending);
+
 function openPriceDialog() {
   const t = vn(pending.when);
-  $('price-preview').src = pending.previewUrl;
-  $('price-stamp').textContent = `Captured ${t.weekday} ${t.date} ${t.time} (Vietnam time)` +
-    (pending.location ? ` · ${pending.location.label}` : '');
+  $('place-input').value = pending.location?.label || '';
+  drawStamp($('price-preview'), pending.base, pending.when, $('place-input').value);
+  $('price-stamp').textContent = `Captured ${t.thu} ${t.date} ${t.time} (Vietnam time)`;
   $('price-input').value = '';
   $('note-input').value = '';
   $('price-dialog').showModal();
   setTimeout(() => $('price-input').focus(), 150);
 }
 function closePriceDialog() {
-  if (pending) URL.revokeObjectURL(pending.previewUrl);
   pending = null;
   $('price-dialog').close();
 }
@@ -348,14 +383,18 @@ $('price-form').addEventListener('submit', async ev => {
   const price = parsePrice($('price-input').value);
   if (!Number.isFinite(price)) { toast('Please enter a price'); return; }
   const t = vn(pending.when);
+  const place = $('place-input').value;
+  drawStamp($('price-preview'), pending.base, pending.when, place);   // final text, full resolution
+  const { image, thumb } = await encodeStamped($('price-preview'));
   await Entries.add({
     ts: pending.when.getTime(),
     day: t.day,
     price,
     note: $('note-input').value.trim(),
-    location: pending.location || null,
-    image: pending.image,
-    thumb: pending.thumb,
+    location: locationFrom(pending.location, place),
+    image,
+    thumb,
+    base: await toBlob(pending.base, 'image/jpeg', 0.9),   // clean photo, so the text can be edited later
   });
   closePriceDialog();
   toast(`Saved ${money(price)}`);
@@ -365,18 +404,29 @@ $('price-form').addEventListener('submit', async ev => {
 /* ---------------- viewer / edit ---------------- */
 
 let viewing = null;
-let viewerUrl = null;
+let viewerBase = null;   // clean photo canvas when the entry has one (photos taken after this feature)
 async function openViewer(id) {
   viewing = await Entries.get(id);
   if (!viewing) return;
   const t = vn(new Date(viewing.ts));
-  viewerUrl = URL.createObjectURL(viewing.image);
-  $('viewer-img').src = viewerUrl;
-  $('viewer-stamp').textContent = `${t.weekday} ${t.date} ${t.time} (Vietnam time)`;
+  const canvas = $('viewer-img');
+  viewerBase = null;
+  if (viewing.base) {
+    viewerBase = cropToCanvas(await loadImage(viewing.base));
+    await fontsReady;
+    drawStamp(canvas, viewerBase, new Date(viewing.ts), viewing.location?.label || '');
+  } else {
+    // Older photo: no clean copy, so show it as saved (its text can't be redrawn).
+    const img = await loadImage(viewing.image);
+    canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+    canvas.getContext('2d').drawImage(img, 0, 0);
+  }
+  $('viewer-stamp').textContent = `${t.thu} ${t.date} ${t.time} (Vietnam time)`;
   const loc = viewing.location;
-  $('viewer-place').hidden = !loc;
-  if (loc) {
-    $('viewer-place-label').textContent = loc.label;
+  $('viewer-place-input').value = loc?.label || '';
+  $('viewer-place-hint').hidden = !!viewerBase;
+  $('viewer-place').hidden = loc?.lat == null;
+  if (loc?.lat != null) {
     $('viewer-map').href = `https://maps.apple.com/?ll=${loc.lat},${loc.lon}&q=${encodeURIComponent(viewing.note || 'PriceSnap')}`;
   }
   $('viewer-price').value = nf.format(viewing.price);
@@ -385,10 +435,13 @@ async function openViewer(id) {
 }
 function closeViewer() {
   $('viewer-dialog').close();
-  if (viewerUrl) URL.revokeObjectURL(viewerUrl);
-  viewerUrl = null;
+  viewerBase = null;
   viewing = null;
 }
+const redrawViewer = liveRedraw(() => {
+  if (viewing && viewerBase) drawStamp($('viewer-img'), viewerBase, new Date(viewing.ts), $('viewer-place-input').value);
+});
+$('viewer-place-input').addEventListener('input', redrawViewer);
 bindPriceInput($('viewer-price'));
 $('viewer-close').addEventListener('click', closeViewer);
 $('viewer-dialog').addEventListener('close', () => { if (viewing) closeViewer(); });
@@ -397,7 +450,13 @@ $('viewer-form').addEventListener('submit', async ev => {
   ev.preventDefault();
   const price = parsePrice($('viewer-price').value);
   if (!Number.isFinite(price)) { toast('Please enter a price'); return; }
-  await Entries.put({ ...viewing, price, note: $('viewer-note').value.trim() });
+  const place = $('viewer-place-input').value;
+  const updated = { ...viewing, price, note: $('viewer-note').value.trim(), location: locationFrom(viewing.location, place) };
+  if (viewerBase && place.trim() !== (viewing.location?.label || '')) {
+    drawStamp($('viewer-img'), viewerBase, new Date(viewing.ts), place);
+    Object.assign(updated, await encodeStamped($('viewer-img')));   // new image + thumbnail
+  }
+  await Entries.put(updated);
   closeViewer();
   toast('Updated');
   render();
@@ -497,7 +556,7 @@ async function renderNotes() {
     const card = el('div', 'card day-card');
     const head = el('div', 'day-head');
     head.append(
-      el('strong', '', `${t.weekday} ${t.date}`),
+      el('strong', '', `${t.thu} ${t.date}`),
       el('span', 'total', `${money(list.reduce((s, e) => s + e.price, 0))} · ${list.length}`),
     );
     const ul = el('ul', 'entry-list');
@@ -542,7 +601,7 @@ $('btn-export-csv').addEventListener('click', async () => {
   for (const e of entries) {
     const t = vn(new Date(e.ts));
     const l = e.location;
-    rows.push([t.day, t.time, t.weekday, e.price, e.note,
+    rows.push([t.day, t.time, t.thu, e.price, e.note,
       l?.label ?? '', l?.lat?.toFixed(6) ?? '', l?.lon?.toFixed(6) ?? '', notes.get(e.day) || '']);
   }
   const csv = '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\n');
@@ -563,7 +622,8 @@ $('btn-backup').addEventListener('click', async () => {
   const out = [];
   for (const e of entries) {
     out.push({ ts: e.ts, day: e.day, price: e.price, note: e.note, location: e.location || null,
-      image: await blobToDataUrl(e.image), thumb: e.thumb ? await blobToDataUrl(e.thumb) : null });
+      image: await blobToDataUrl(e.image), thumb: e.thumb ? await blobToDataUrl(e.thumb) : null,
+      base: e.base ? await blobToDataUrl(e.base) : null });
   }
   const json = JSON.stringify({ app: 'pricesnap', version: 1, entries: out, dayNotes: await DayNotes.all() });
   await shareOrDownload(new File([json], `pricesnap-backup-${vn(new Date()).day}.json`, { type: 'application/json' }));
@@ -582,7 +642,8 @@ $('restore-input').addEventListener('change', async ev => {
     for (const e of data.entries) {
       if (existing.has(`${e.ts}|${e.price}`)) continue;
       await Entries.add({ ts: e.ts, day: e.day, price: e.price, note: e.note || '', location: e.location || null,
-        image: await dataUrlToBlob(e.image), thumb: e.thumb ? await dataUrlToBlob(e.thumb) : null });
+        image: await dataUrlToBlob(e.image), thumb: e.thumb ? await dataUrlToBlob(e.thumb) : null,
+        base: e.base ? await dataUrlToBlob(e.base) : null });
       added++;
     }
     for (const n of data.dayNotes || []) {
