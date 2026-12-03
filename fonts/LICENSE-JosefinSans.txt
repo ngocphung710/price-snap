@@ -1,0 +1,5 @@
+Josefin Sans (variable weight 100-700), by Santiago Orozco / The Josefin Sans Project Authors.
+Downloaded from Google Fonts: https://fonts.google.com/specimen/Josefin+Sans
+
+Licensed under the SIL Open Font License, Version 1.1 — free to use, bundle and
+redistribute (not to sell on its own). Full licence text: https://openfontlicense.org/open-font-license-official-text/
