@@ -24,9 +24,9 @@ const chunk = (type, data) => {
   return Buffer.concat([len, td, crc]);
 };
 
-const BG = [15, 118, 110], WHITE = [255, 255, 255], YELLOW = [255, 214, 10];
+const BG = [91, 106, 42], WHITE = [255, 253, 248], DOT = [122, 31, 53]; // olive, cream, burgundy dot
 
-// Colour at unit coords (0..1): camera body, lens, yellow price dot.
+// Colour at unit coords (0..1): camera body, lens, burgundy dot.
 function colorAt(x, y) {
   const inRoundRect = (x0, y0, x1, y1, r) => {
     if (x < x0 || x > x1 || y < y0 || y > y1) return false;
@@ -34,7 +34,7 @@ function colorAt(x, y) {
     return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
   };
   const d = Math.hypot(x - 0.5, y - 0.55);
-  if (Math.hypot(x - 0.72, y - 0.38) < 0.035) return YELLOW;
+  if (Math.hypot(x - 0.72, y - 0.38) < 0.04) return DOT;
   if (d < 0.11) return WHITE;
   if (d < 0.16) return BG;
   if (inRoundRect(0.2, 0.32, 0.8, 0.76, 0.07) || inRoundRect(0.38, 0.25, 0.58, 0.36, 0.03)) return WHITE;

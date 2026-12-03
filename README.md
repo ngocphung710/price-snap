@@ -2,8 +2,10 @@
 
 An iPhone app (installable web app / PWA) for logging what things cost:
 
-1. **Capture** – tap *Take photo*, the iPhone camera opens. The saved photo is always **horizontal**
-   (4:3; an upright shot is cropped to its middle band) and gets the capture time in **white, in the
+1. **Capture** – tap *Take photo* and PriceSnap's own camera opens: the **16:9** area that will be
+   saved stays clear and everything outside it is dimmed, so you see exactly what's in the frame.
+   (*iPhone camera* opens the normal camera instead; its photo is cropped to the same centred 16:9.)
+   The saved photo is always **16:9 horizontal** and gets the capture time in **white, in the
    centre**: the weekday, date and time in **Vietnam time**, e.g. `Thứ Năm 03/12/2026  11:34:47`, and under it the
    **location** from the phone's GPS, e.g. `Đường Phan Bội Châu, Phường Bến Thành, Thành phố Hồ Chí Minh`.
    The location is editable (when saving, or later by tapping the photo) and the photo updates as you type.

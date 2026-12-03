@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="PriceSnap">
-  <meta name="theme-color" content="#0f766e">
+  <meta name="theme-color" content="#5b6a2a">
   <title>PriceSnap</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -121,6 +121,29 @@
       </div>
     </form>
   </dialog>
+
+  <!-- In-app camera: live view, the 16:9 area that will be saved stays clear, the rest is dimmed -->
+  <div class="cam" id="cam" hidden>
+    <video id="cam-video" playsinline muted autoplay></video>
+    <div class="cam-frame" id="cam-frame" hidden><span>16:9</span></div>
+    <div class="cam-msg" id="cam-msg" hidden></div>
+    <div class="cam-bar">
+      <button type="button" class="cam-side" id="cam-cancel">Cancel</button>
+      <button type="button" class="shutter" id="cam-shutter" aria-label="Take photo"></button>
+      <button type="button" class="cam-side" id="cam-native">iPhone camera</button>
+    </div>
+  </div>
+
+  <!-- Loading screen while a photo is processed -->
+  <div class="busy" id="busy" hidden>
+    <div class="busy-card" role="status" aria-live="polite">
+      <div class="spinner" id="busy-spinner" aria-hidden="true"></div>
+      <div class="busy-text" id="busy-text">Preparing photo…</div>
+      <div class="busy-error muted small" id="busy-error" hidden></div>
+      <button type="button" class="btn" id="busy-skip" hidden>Skip location</button>
+      <button type="button" class="btn" id="busy-close" hidden>OK</button>
+    </div>
+  </div>
 
   <div class="toast" id="toast" role="status"></div>
 

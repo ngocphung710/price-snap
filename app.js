@@ -3,7 +3,7 @@
 /* PriceSnap — capture a photo, stamp it with Vietnam time, record its price.
    All data lives in this device's IndexedDB. Nothing is sent anywhere. */
 
-const APP_VERSION = 'v6';   // keep in sync with VERSION in sw.js
+const APP_VERSION = 'v9';   // keep in sync with VERSION in sw.js
 const TZ = 'Asia/Ho_Chi_Minh';
 const MAX_SIDE = 1600;   // longest side of the stored photo (px)
 const THUMB_SIDE = 240;
@@ -122,30 +122,42 @@ function loadImage(file) {
 }
 
 /* Photo pipeline:
-   1. cropToCanvas – make the photo horizontal (upright shots are cropped to the middle 4:3 band;
-      landscape shots are kept whole) and resize. This clean "base" is kept so the text can be redrawn.
+   1. cropToCanvas – cut the centred 16:9 landscape frame out of the photo (or live camera frame)
+      and resize. This clean "base" is kept so the text can be redrawn.
    2. drawStamp    – copy the base and draw the white text (date/time + location) in the centre.
                      Synchronous, so it can rerun on every keystroke.
    3. encodeStamped – JPEG + thumbnail for storage. */
-const LANDSCAPE = 4 / 3;
+const ASPECT = 16 / 9;
 const STAMP_FONT = '"Josefin Sans"';
 const STAMP_WEIGHT = 600;
 const STAMP_SPACING = 0.3;   // extra space between letters, as a fraction of the font size
 // Load every subset (latin, latin-ext, Vietnamese) up front so live redraws never fall back.
 const fontsReady = document.fonts.load(`${STAMP_WEIGHT} 40px ${STAMP_FONT}`, 'Aa0ĐđăạữỹŨ').catch(() => {});
 
-function cropToCanvas(img) {
-  const W = img.naturalWidth, H = img.naturalHeight;
+// Largest centred 16:9 rectangle inside a W×H source.
+function cropRect(W, H) {
   let sx = 0, sy = 0, sw = W, sh = H;
-  if (W / H < LANDSCAPE) {          // taller than 4:3 → crop top and bottom
-    sh = Math.round(W / LANDSCAPE);
-    sy = Math.round((H - sh) / 2);
-  }
+  if (W / H > ASPECT) { sw = Math.round(H * ASPECT); sx = Math.round((W - sw) / 2); }   // too wide → trim sides
+  else { sh = Math.round(W / ASPECT); sy = Math.round((H - sh) / 2); }                   // too tall → trim top/bottom
+  return { sx, sy, sw, sh };
+}
+
+// src: <img> or <video>; W/H: its pixel size.
+function cropToCanvas(src, W, H) {
+  const { sx, sy, sw, sh } = cropRect(W, H);
   const scale = Math.min(1, MAX_SIDE / sw);
   const c = document.createElement('canvas');
   c.width = Math.round(sw * scale);
   c.height = Math.round(sh * scale);
-  c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+
+// Saved clean photo → canvas, unchanged (older photos are 4:3 and must not be re-cropped).
+function imageToCanvas(img) {
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  c.getContext('2d').drawImage(img, 0, 0);
   return c;
 }
 
@@ -306,22 +318,144 @@ async function placeName({ lat, lon }) {
   }
 }
 
-// Full lookup: { lat, lon, acc, label } or null. Capped so a slow GPS never blocks saving.
+// Full lookup: { lat, lon, acc, label } or null. Reports its current step for the loading screen.
+let locStep = '';
 async function locate() {
+  locStep = 'Finding your location…';
+  setBusyText();
   const pos = await getPosition();
-  if (!pos) return null;
+  if (!pos) { locStep = ''; return null; }
+  locStep = 'Looking up the place name…';
+  setBusyText();
   const name = navigator.onLine ? await placeName(pos) : null;
+  locStep = '';
   return { ...pos, label: name || coordLabel(pos) };
 }
-const withTimeout = (p, ms) => Promise.race([p, new Promise(res => setTimeout(() => res(null), ms))]);
+const LOCATION_MAX_WAIT = 15000;   // after this, continue without a location
+
+/* ---------------- loading screen ---------------- */
+
+let busyBase = '';
+let skipLocation = null;   // resolves the location wait early when "Skip location" is tapped
+function setBusyText() {
+  if ($('busy').hidden) return;
+  $('busy-text').textContent = busyBase === 'location' ? (locStep || 'Finding your location…') : busyBase;
+}
+function showBusy(text) {
+  busyBase = text;
+  $('busy').hidden = false;
+  $('busy-error').hidden = true;
+  $('busy-close').hidden = true;
+  $('busy-spinner').hidden = false;
+  setBusyText();
+}
+function hideBusy() {
+  $('busy').hidden = true;
+  $('busy-skip').hidden = true;
+}
+function showBusyError(msg) {
+  $('busy').hidden = false;
+  $('busy-spinner').hidden = true;
+  $('busy-skip').hidden = true;
+  $('busy-text').textContent = 'Could not process the photo';
+  $('busy-error').textContent = msg;
+  $('busy-error').hidden = false;
+  $('busy-close').hidden = false;
+}
+$('busy-skip').addEventListener('click', () => skipLocation?.());
+$('busy-close').addEventListener('click', () => { $('busy-close').hidden = true; hideBusy(); });
 
 /* ---------------- capture flow ---------------- */
 
 let locating = null;
 $('btn-camera').addEventListener('click', () => {
   locating = locate();               // start GPS while the camera is open
-  $('file-input').click();
+  if (navigator.mediaDevices?.getUserMedia) openCamera();
+  else $('file-input').click();      // no live camera support → iPhone camera
 });
+
+/* ---------------- in-app camera (live view with the 16:9 frame) ---------------- */
+
+let camStream = null;
+async function openCamera() {
+  $('cam').hidden = false;
+  $('cam-frame').hidden = true;
+  $('cam-msg').hidden = true;
+  $('cam-shutter').disabled = true;
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
+      audio: false,
+    });
+    const v = $('cam-video');
+    v.srcObject = camStream;
+    await v.play();
+    if (!v.videoWidth) await new Promise(r => v.addEventListener('loadedmetadata', r, { once: true }));
+    layoutFrame();
+    $('cam-frame').hidden = false;
+    $('cam-shutter').disabled = false;
+  } catch (err) {
+    stopStream();
+    $('cam-msg').textContent = err?.name === 'NotAllowedError'
+      ? 'Camera access was blocked. Allow it in Settings → Safari → Camera, or use the iPhone camera.'
+      : 'The live camera is not available here. Use the iPhone camera instead.';
+    $('cam-msg').hidden = false;
+  }
+}
+
+// Place the frame exactly over the part of the live picture that will be saved.
+function layoutFrame() {
+  const v = $('cam-video');
+  if ($('cam').hidden || !v.videoWidth) return;
+  const box = v.getBoundingClientRect();
+  const scale = Math.min(box.width / v.videoWidth, box.height / v.videoHeight);   // object-fit: contain
+  const offX = (box.width - v.videoWidth * scale) / 2;
+  const offY = (box.height - v.videoHeight * scale) / 2;
+  const r = cropRect(v.videoWidth, v.videoHeight);
+  Object.assign($('cam-frame').style, {
+    left: `${box.left + offX + r.sx * scale}px`,
+    top: `${box.top + offY + r.sy * scale}px`,
+    width: `${r.sw * scale}px`,
+    height: `${r.sh * scale}px`,
+  });
+}
+window.addEventListener('resize', layoutFrame);
+window.addEventListener('orientationchange', () => setTimeout(layoutFrame, 300));
+
+function stopStream() {
+  camStream?.getTracks().forEach(t => t.stop());
+  camStream = null;
+  $('cam-video').srcObject = null;
+}
+function closeCamera() {
+  stopStream();
+  $('cam').hidden = true;
+}
+
+$('cam-shutter').addEventListener('click', () => {
+  const v = $('cam-video');
+  if (!v.videoWidth) return;
+  const when = new Date();
+  const base = cropToCanvas(v, v.videoWidth, v.videoHeight);   // exactly what was inside the frame
+  $('cam').classList.add('flash');      // brief white flash, then close
+  setTimeout(() => { $('cam').classList.remove('flash'); closeCamera(); }, 120);
+  processCapture(when, async () => base);
+});
+$('cam-cancel').addEventListener('click', () => { closeCamera(); locating = null; });
+$('cam-native').addEventListener('click', () => { closeCamera(); $('file-input').click(); });
+
+// Wait for the location, but let the user skip it, and never wait longer than LOCATION_MAX_WAIT.
+function waitForLocation(p) {
+  let timer, skipTimer;
+  return Promise.race([
+    p,
+    new Promise(res => { timer = setTimeout(() => res(null), LOCATION_MAX_WAIT); }),
+    new Promise(res => {
+      skipLocation = () => res(null);
+      skipTimer = setTimeout(() => { $('busy-skip').hidden = false; }, 2500);   // offer Skip after 2.5 s
+    }),
+  ]).finally(() => { clearTimeout(timer); clearTimeout(skipTimer); skipLocation = null; $('busy-skip').hidden = true; });
+}
 
 // Location object to save: GPS coordinates (if any) + the label as typed. null when neither.
 function locationFrom(gps, typed) {
@@ -331,22 +465,37 @@ function locationFrom(gps, typed) {
 }
 
 let pending = null;   // { base (canvas), when, location }
-$('file-input').addEventListener('change', async ev => {
+
+// iPhone camera (fallback): crop its photo to the same centred 16:9 frame.
+$('file-input').addEventListener('change', ev => {
   const file = ev.target.files[0];
   ev.target.value = '';
   if (!file) return;
-  const when = new Date();   // moment the photo was taken
-  try {
-    toast('Adding time and location…');
-    const [img, location] = await Promise.all([loadImage(file), withTimeout(locating || locate(), 20000), fontsReady]);
-    locating = null;
-    pending = { base: cropToCanvas(img), when, location };
-    if (!location) toast('Location unavailable – type it in if you like');
-    openPriceDialog();
-  } catch (err) {
-    toast(`Could not process photo: ${err.message}`);
-  }
+  processCapture(new Date(), async () => {
+    const img = await loadImage(file);
+    return cropToCanvas(img, img.naturalWidth, img.naturalHeight);
+  });
 });
+
+// Shared by both cameras: wait for location, then open the price screen.
+async function processCapture(when, makeBase) {
+  const locP = locating || locate();
+  locating = null;
+  try {
+    showBusy('Preparing photo…');
+    const [base] = await Promise.all([makeBase(), fontsReady]);
+    showBusy('location');               // shows the location step text
+    const location = await waitForLocation(locP);
+    pending = { base, when, location };
+    showBusy('Adding date and location…');
+    await new Promise(r => requestAnimationFrame(() => r()));   // let the spinner paint
+    openPriceDialog();
+    hideBusy();
+    if (!location) toast('No location – you can type it in');
+  } catch (err) {
+    showBusyError(err?.message || String(err));
+  }
+}
 
 const redrawPending = liveRedraw(() => {
   if (pending) drawStamp($('price-preview'), pending.base, pending.when, $('place-input').value);
@@ -413,7 +562,7 @@ async function openViewer(id) {
   const canvas = $('viewer-img');
   viewerBase = null;
   if (viewing.base) {
-    viewerBase = cropToCanvas(await loadImage(viewing.base));
+    viewerBase = imageToCanvas(await loadImage(viewing.base));
     await fontsReady;
     drawStamp(canvas, viewerBase, new Date(viewing.ts), viewing.location?.label || '');
   } else {
