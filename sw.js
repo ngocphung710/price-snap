@@ -1,9 +1,9 @@
 // Offline cache for the app shell only. Photos and prices live in IndexedDB, never here.
 // Bump VERSION (here and APP_VERSION in app.js) with every release.
-const VERSION = 'v9';
+const VERSION = 'v10';
 const CACHE = `pricesnap-${VERSION}`;
 const ASSETS = [
-  './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
+  './', 'index.html', 'styles.css', 'app.js', 'sync.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/josefin-sans-latin.woff2', 'fonts/josefin-sans-latin-ext.woff2', 'fonts/josefin-sans-vietnamese.woff2',
 ];

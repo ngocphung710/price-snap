@@ -3,7 +3,7 @@
 /* PriceSnap — capture a photo, stamp it with Vietnam time, record its price.
    All data lives in this device's IndexedDB. Nothing is sent anywhere. */
 
-const APP_VERSION = 'v9';   // keep in sync with VERSION in sw.js
+const APP_VERSION = 'v10';   // keep in sync with VERSION in sw.js
 const TZ = 'Asia/Ho_Chi_Minh';
 const MAX_SIDE = 1600;   // longest side of the stored photo (px)
 const THUMB_SIDE = 240;
@@ -55,15 +55,27 @@ let dbPromise;
 function db() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
-      const r = indexedDB.open('pricesnap', 1);
-      r.onupgradeneeded = () => {
+      const r = indexedDB.open('pricesnap', 2);
+      r.onupgradeneeded = ev => {
         const d = r.result;
-        const s = d.createObjectStore('entries', { keyPath: 'id', autoIncrement: true });
-        s.createIndex('day', 'day');
-        d.createObjectStore('dayNotes', { keyPath: 'day' });
+        if (ev.oldVersion < 1) {
+          const s = d.createObjectStore('entries', { keyPath: 'id', autoIncrement: true });
+          s.createIndex('day', 'day');
+          d.createObjectStore('dayNotes', { keyPath: 'day' });
+        }
+        if (ev.oldVersion < 2) {            // v2: GitHub backup
+          d.createObjectStore('settings', { keyPath: 'k' });
+          d.createObjectStore('syncQueue', { keyPath: 'key' });
+        }
       };
-      r.onsuccess = () => resolve(r.result);
+      r.onsuccess = () => {
+        const d = r.result;
+        // A newer app version (e.g. in another tab) needs to upgrade: step aside and reload.
+        d.onversionchange = () => { d.close(); location.reload(); };
+        resolve(d);
+      };
       r.onerror = () => reject(r.error);
+      r.onblocked = () => toast('Updating storage – close other PriceSnap windows');
     });
   }
   return dbPromise;
@@ -71,10 +83,22 @@ function db() {
 const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 const store = async (name, mode = 'readonly') => (await db()).transaction(name, mode).objectStore(name);
 
+// Every change is also queued for GitHub backup (sync.js) unless { sync: false }.
 const Entries = {
-  add: async e => req((await store('entries', 'readwrite')).add(e)),
-  put: async e => req((await store('entries', 'readwrite')).put(e)),
-  del: async id => req((await store('entries', 'readwrite')).delete(id)),
+  add: async (e, { sync = true } = {}) => {
+    const id = await req((await store('entries', 'readwrite')).add(e));
+    if (sync) window.Sync?.entryChanged(id);
+    return id;
+  },
+  put: async (e, { sync = true } = {}) => {
+    await req((await store('entries', 'readwrite')).put(e));
+    if (sync) window.Sync?.entryChanged(e.id);
+  },
+  del: async id => {
+    const e = await Entries.get(id);
+    await req((await store('entries', 'readwrite')).delete(id));
+    if (e) window.Sync?.entryDeleted(e);
+  },
   get: async id => req((await store('entries')).get(id)),
   all: async () => req((await store('entries')).getAll()),
   byDay: async day => req((await store('entries')).index('day').getAll(day)),
@@ -83,8 +107,17 @@ const Entries = {
 };
 const DayNotes = {
   get: async day => (await req((await store('dayNotes')).get(day)))?.text || '',
-  put: async (day, text) => req((await store('dayNotes', 'readwrite')).put({ day, text })),
+  put: async (day, text, { sync = true } = {}) => {
+    const before = await DayNotes.get(day);
+    await req((await store('dayNotes', 'readwrite')).put({ day, text }));
+    if (sync && before !== text) window.Sync?.noteChanged(day);
+  },
   all: async () => req((await store('dayNotes')).getAll()),
+};
+const Settings = {
+  get: async k => (await req((await store('settings')).get(k)))?.v,
+  set: async (k, v) => req((await store('settings', 'readwrite')).put({ k, v })),
+  del: async k => req((await store('settings', 'readwrite')).delete(k)),
 };
 
 /* ---------------- helpers ---------------- */
@@ -605,6 +638,7 @@ $('viewer-form').addEventListener('submit', async ev => {
   if (viewerBase && place.trim() !== (viewing.location?.label || '')) {
     drawStamp($('viewer-img'), viewerBase, new Date(viewing.ts), place);
     Object.assign(updated, await encodeStamped($('viewer-img')));   // new image + thumbnail
+    updated.imgRev = (viewing.imgRev || 0) + 1;                      // tells GitHub backup to re-upload it
   }
   await Entries.put(updated);
   closeViewer();
@@ -727,6 +761,7 @@ async function renderNotes() {
   $('month-empty').hidden = days.length > 0;
 
   updateStorageInfo();
+  window.Sync?.renderStatus();
 }
 
 async function updateStorageInfo() {

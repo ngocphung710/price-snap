@@ -58,8 +58,32 @@
       <div id="days"></div>
       <p class="empty muted" id="month-empty">No captures this month.</p>
 
+      <div class="card tools" id="sync-card">
+        <h3>GitHub backup</h3>
+        <p class="muted small" id="sync-status">Not connected – your data is only on this iPhone.</p>
+        <div id="sync-setup">
+          <label class="field">GitHub username
+            <input id="gh-owner" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-username">
+          </label>
+          <label class="field">Private repository
+            <input id="gh-repo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="price-snap-data">
+          </label>
+          <label class="field">Access token
+            <input id="gh-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…">
+          </label>
+          <button type="button" class="btn primary" id="gh-connect">Connect</button>
+          <p class="muted small">Every photo, price and note is then saved to that private repository automatically.
+            The token stays on this iPhone. Setup steps are in the app's README on GitHub.</p>
+        </div>
+        <div class="tool-row" id="sync-actions" hidden>
+          <button type="button" class="btn" id="gh-sync">Sync now</button>
+          <button type="button" class="btn" id="gh-restore">Restore from GitHub</button>
+          <button type="button" class="btn danger" id="gh-disconnect">Disconnect</button>
+        </div>
+      </div>
+
       <div class="card tools">
-        <h3>Data (stays on this iPhone)</h3>
+        <h3>Data on this iPhone</h3>
         <div class="tool-row">
           <button type="button" class="btn" id="btn-export-csv">Export CSV</button>
           <button type="button" class="btn" id="btn-backup">Backup (with photos)</button>
@@ -148,5 +172,6 @@
   <div class="toast" id="toast" role="status"></div>
 
   <script src="app.js"></script>
+  <script src="sync.js"></script>
 </body>
 </html>

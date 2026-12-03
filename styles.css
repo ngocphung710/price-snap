@@ -157,6 +157,13 @@ h3 { font-size: 15px; margin: 0 0 10px; }
 }
 
 .tools .tool-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.tools .tool-row[hidden], #sync-setup[hidden] { display: none; }
+.field { display: block; font-size: 14px; font-weight: 600; margin: 10px 0; }
+.field input {
+  display: block; width: 100%; margin-top: 6px; padding: 10px 12px; font-size: 16px; font-weight: 400;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text);
+}
+.sync-error { color: var(--danger); }
 
 .btn {
   border: 1px solid var(--line); background: var(--card); color: var(--text);

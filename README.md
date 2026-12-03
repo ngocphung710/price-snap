@@ -17,9 +17,48 @@ An iPhone app (installable web app / PWA) for logging what things cost:
 2. **Price** – right after the shot it asks for the price (VND, with a `.000` shortcut) and an optional label.
 3. **Notes** – every day's prices are listed and totalled, with a month view (month total, item count,
    average per day, highest day, daily bar chart) and a free-text note per day for later analysis.
-4. **Local only** – photos, prices, locations and notes are stored in the iPhone's own storage (IndexedDB).
-   There is no server, account, or cloud sync. The hosting only delivers the app code once. The one
-   outside call is the place-name lookup described above.
+4. **Storage** – photos, prices, locations and notes are stored in the iPhone's own storage (IndexedDB).
+   Optionally, **GitHub backup** copies everything automatically to *your own private* GitHub
+   repository (see below). Other than that, the only outside call is the place-name lookup.
+
+## GitHub backup (automatic)
+
+Once connected, every photo you save, edit or delete — and every day note — is copied to a
+**private** GitHub repository a few seconds later (changes made offline wait and upload when you are
+back online). On a new phone, **Restore from GitHub** brings everything back.
+
+The repository looks like this, one commit per batch of changes:
+```
+2026/12/2026-12-03_120721-091.json        price, item, location, time
+2026/12/2026-12-03_120721-091.jpg         photo with the date stamp
+2026/12/2026-12-03_120721-091-clean.jpg   clean copy (keeps the location editable)
+notes/2026-12-03.txt                      day note
+```
+
+### One-time setup (about 5 minutes, on github.com)
+1. **Create a private repository for the data** — *not* the app's public repository.
+   github.com → **+** → **New repository** → name `price-snap-data` → choose **Private** → **Create repository**.
+   PriceSnap refuses to connect to a public repository.
+2. **Create an access token that can only touch that repository:**
+   your profile picture → **Settings** → **Developer settings** (bottom of the left menu) →
+   **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+   - *Token name*: `PriceSnap`
+   - *Expiration*: up to 1 year (put a reminder in your calendar to renew it)
+   - *Repository access*: **Only select repositories** → pick `price-snap-data`
+   - *Permissions* → *Repository permissions* → **Contents: Read and write** (leave everything else as is)
+   - **Generate token** and copy it (it starts with `github_pat_`). GitHub shows it only once.
+3. **In PriceSnap:** Notes → scroll to **GitHub backup** → enter your username, `price-snap-data`
+   and paste the token → **Connect**. Your existing entries are uploaded right away.
+
+The status line shows *All synced ✓*, *N changes waiting* or the reason a sync failed
+(for example an expired token: create a new one and connect again — nothing is lost meanwhile).
+
+### Good to know
+- The token is stored only on your iPhone and only sent to GitHub. It can't access any other repository.
+  If you lose the phone, delete the token on github.com (same page as step 2).
+- Deleting an entry removes its files from the repository, but GitHub keeps old versions in the history.
+- About 0.6 MB per photo including its clean copy (≈1,500 photos per GB). GitHub is comfortable with
+  repositories of a few GB.
 
 Data tools on the Notes tab:
 - **Export CSV** – `date, time_vn, weekday, price_vnd, item, location, latitude, longitude, day_note` for Excel / Numbers.
@@ -49,16 +88,17 @@ After the first launch it works offline.
 ## Good to know
 - Always open it **from the Home Screen icon**. Safari and the Home Screen app keep separate storage,
   and iOS can clear data for sites only used in a Safari tab.
-- Deleting the Home Screen app deletes its data. Make a **Backup** now and then.
+- Deleting the Home Screen app deletes its data on the phone. With GitHub backup connected you can
+  restore it; otherwise make a manual **Backup** now and then.
 - *Save to Photos* puts a copy in the Photos library; if iCloud Photos is on, iOS syncs that copy.
-  Data kept inside PriceSnap itself never leaves the phone.
-- Photos are resized to 1600 px on the long side (about 200–400 KB each).
+- Photos are resized to 1600 px on the long side.
 
 ## Files
 | File | Purpose |
 |---|---|
 | `index.html` | Screens: Capture, Notes, price dialog, photo viewer |
 | `app.js` | Camera, timestamp stamping, IndexedDB storage, summaries, export / backup |
+| `sync.js` | Automatic backup to a private GitHub repository, and restore |
 | `styles.css` | iOS-style layout, light and dark mode |
 | `sw.js` | Offline cache of the app files (not your data) |
 | `manifest.webmanifest`, `icons/` | Home Screen name and icon |
