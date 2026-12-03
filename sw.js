@@ -1,13 +1,21 @@
 // Offline cache for the app shell only. Photos and prices live in IndexedDB, never here.
-const CACHE = 'pricesnap-v5';
+// Bump VERSION (here and APP_VERSION in app.js) with every release.
+const VERSION = 'v6';
+const CACHE = `pricesnap-${VERSION}`;
 const ASSETS = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/josefin-sans-latin.woff2', 'fonts/josefin-sans-latin-ext.woff2', 'fonts/josefin-sans-vietnamese.woff2',
 ];
 
+// cache: 'reload' skips the browser's HTTP cache (GitHub Pages keeps files for 10 minutes),
+// so a new release always installs the files just uploaded.
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', e => {
@@ -18,17 +26,22 @@ self.addEventListener('activate', e => {
   );
 });
 
-// Network first (so updates arrive), cache as fallback (so it works offline).
+// Network first, always revalidating with the server (no stale HTTP cache);
+// fall back to the offline copy when there is no connection.
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(req)
+    fetch(req.url, { cache: 'no-cache' })
       .then(res => {
-        const copy = res.clone();
-        caches.open(CACHE).then(c => c.put(req, copy));
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then(c => c.put(req, copy));
+        }
         return res;
       })
-      .catch(() => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('index.html') : undefined))),
+      .catch(() =>
+        caches.match(req, { ignoreSearch: true })
+          .then(r => r || (req.mode === 'navigate' ? caches.match('index.html') : undefined))),
   );
 });

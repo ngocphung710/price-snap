@@ -3,6 +3,7 @@
 /* PriceSnap — capture a photo, stamp it with Vietnam time, record its price.
    All data lives in this device's IndexedDB. Nothing is sent anywhere. */
 
+const APP_VERSION = 'v6';   // keep in sync with VERSION in sw.js
 const TZ = 'Asia/Ho_Chi_Minh';
 const MAX_SIDE = 1600;   // longest side of the stored photo (px)
 const THUMB_SIDE = 240;
@@ -580,11 +581,12 @@ async function renderNotes() {
 }
 
 async function updateStorageInfo() {
-  if (!navigator.storage?.estimate) return;
+  if (!navigator.storage?.estimate) { $('storage-info').textContent = `App ${APP_VERSION}`; return; }
   const { usage = 0 } = await navigator.storage.estimate();
   const persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false;
   $('storage-info').textContent =
-    `Using ${(usage / 1048576).toFixed(1)} MB on this device` + (persisted ? ' · protected from auto-cleanup' : '');
+    `Using ${(usage / 1048576).toFixed(1)} MB on this device` + (persisted ? ' · protected from auto-cleanup' : '') +
+    ` · App ${APP_VERSION}`;
 }
 
 /* ---------------- export / backup / restore ---------------- */
@@ -660,7 +662,29 @@ $('restore-input').addEventListener('change', async ev => {
 
 tickClock();
 setInterval(tickClock, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickClock(); render(); } });
 navigator.storage?.persist?.();   // ask iOS not to evict our data
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// Updates: check for a new sw.js every time the app comes to the front (iOS keeps
+// Home Screen apps alive for a long time), and reload once a new version takes over.
+let swReg = null;
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+    .then(reg => { swReg = reg; reg.update().catch(() => {}); })
+    .catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // Skip the very first install; reload only when replacing an older version,
+    // and never while a photo is waiting to be saved.
+    if (!hadController || reloaded || pending || viewing) return;
+    reloaded = true;
+    location.reload();
+  });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  tickClock();
+  render();
+  swReg?.update().catch(() => {});
+});
 render();
